@@ -256,7 +256,7 @@ export function ConfigPersonal() {
             options={MONEDAS.map((m) => ({ v: m.value, l: m.label }))}
           />
           <span className="muted" style={{ fontSize: 12 }}>
-            Moneda principal en el espacio de gastos personales. Los gastos e ingresos se mostrarán y convertirán en base a esta moneda.
+            Moneda con la que se muestran los montos del espacio de gastos personales. No convierte los importes ya registrados: elígela según la moneda en que registras tus gastos.
           </span>
         </div>
       </div>

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import type { NuevoIngreso } from '../api/types';
 import { Dialog, Icon, SearchInput, Select } from '../components/ui';
-import { currencySymbol, fd, money, moneyIn } from '../lib/format';
+import { fd, money, moneyIn } from '../lib/format';
 import { useApp } from '../state/AppState';
 
 const MEDIOS_PAGO = [
@@ -15,7 +15,7 @@ const MEDIOS_PAGO = [
 ];
 
 export default function Ingresos() {
-  const { co, personal, ingresos, expenses, canSeeFinances, crearIngreso, deleteIngreso, pedidos, showToast } = useApp();
+  const { co, personal, ingresos, ingresosError, expenses, canSeeFinances, crearIngreso, deleteIngreso, pedidos, showToast } = useApp();
   const [search, setSearch] = useState('');
   const [filterProject, setFilterProject] = useState('');
   const [creating, setCreating] = useState(false);
@@ -40,13 +40,16 @@ export default function Ingresos() {
     }).sort((a, b) => +b.date - +a.date);
   }, [ingresos, search, filterProject]);
 
-  const totalFiltrado = useMemo(() => filtered.reduce((acc, i) => acc + i.amt, 0), [filtered]);
+  // Las tarjetas usan el mismo alcance para ingresos y gastos: el proyecto elegido (o todos).
+  // La búsqueda solo filtra la tabla.
+  const ingresosAlcance = useMemo(() => ingresos.filter((i) => !filterProject || i.proj === filterProject), [ingresos, filterProject]);
+  const totalFiltrado = useMemo(() => ingresosAlcance.reduce((acc, i) => acc + i.amt, 0), [ingresosAlcance]);
 
   const gastosPeriodo = useMemo(() => {
     return expenses
-      .filter((e) => (personal ? true : e.type === 'Empresarial') && e.st !== 'desc')
+      .filter((e) => (personal ? true : e.type === 'Empresarial') && e.st !== 'desc' && (!filterProject || e.proj === filterProject))
       .reduce((s, e) => s + e.amt, 0);
-  }, [expenses, personal]);
+  }, [expenses, personal, filterProject]);
 
   // Mismo período que las dos tarjetas de al lado (ingresos filtrados y gastos), para que cuadren.
   const gananciaCalculada = useMemo(() => {
@@ -86,15 +89,22 @@ export default function Ingresos() {
         </button>
       </div>
 
+      {ingresosError && (
+        <div role="alert" className="panel row" style={{ gap: 10, padding: '12px 16px', background: 'var(--color-accent-2-100)' }}>
+          <Icon n="ph-warning-circle" style={{ color: 'var(--color-accent-2-700)', fontSize: 18 }} />
+          <span style={{ fontSize: 13 }}>No se pudieron cargar los ingresos. Los totales y la ganancia no están disponibles por ahora.</span>
+        </div>
+      )}
+
       {/* Tarjetas KPI de resumen */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}>
         <div className="panel" style={{ padding: 18, gap: 6 }}>
           <span className="muted" style={{ fontSize: 13 }}>Total de ingresos</span>
           <span className="num" style={{ fontSize: 26, fontWeight: 600, color: 'var(--color-accent)' }}>
-            {money(totalFiltrado)}
+            {ingresosError ? '—' : money(totalFiltrado)}
           </span>
           <span className="muted" style={{ fontSize: 12 }}>
-            {filtered.length} {filtered.length === 1 ? 'registro' : 'registros'}
+            {ingresosAlcance.length} {ingresosAlcance.length === 1 ? 'registro' : 'registros'}
           </span>
         </div>
 
@@ -118,7 +128,7 @@ export default function Ingresos() {
               color: gananciaCalculada >= 0 ? 'var(--color-accent)' : 'var(--color-accent-2)',
             }}
           >
-            {money(gananciaCalculada)}
+            {ingresosError ? '—' : money(gananciaCalculada)}
           </span>
           <span className="row" style={{ gap: 6, fontSize: 12 }}>
             <span
@@ -127,7 +137,7 @@ export default function Ingresos() {
                 color: margenCalculado >= 0 ? 'var(--color-accent)' : 'var(--color-accent-2)',
               }}
             >
-              Margen: {margenCalculado}%
+              Margen: {ingresosError ? '—' : margenCalculado + '%'}
             </span>
           </span>
         </div>
@@ -206,7 +216,7 @@ export default function Ingresos() {
                       </span>
                       {ing.monedaOriginal && ing.monedaOriginal !== co.currency && ing.montoOriginal != null && (
                         <span className="muted" style={{ fontSize: 11 }}>
-                          {currencySymbol(ing.monedaOriginal)} {moneyIn(ing.montoOriginal, ing.monedaOriginal)}
+                          {moneyIn(ing.montoOriginal, ing.monedaOriginal)}
                           {ing.tipoCambio ? ` · TC ${ing.tipoCambio}` : ''}
                         </span>
                       )}
@@ -246,7 +256,7 @@ export default function Ingresos() {
               {!filtered.length && (
                 <tr>
                   <td colSpan={7} style={{ padding: '36px 16px', textAlign: 'center' }} className="muted">
-                    No se encontraron ingresos registrados.
+                    {ingresosError ? 'No se pudieron cargar los ingresos.' : 'No se encontraron ingresos registrados.'}
                   </td>
                 </tr>
               )}
@@ -283,7 +293,11 @@ interface DialogProps {
 function NuevoIngresoDialog({ currency, personal, pedidos, onClose, onSave }: DialogProps) {
   const [desc, setDesc] = useState('');
   const [monto, setMonto] = useState('');
-  const [fecha, setFecha] = useState(() => new Date().toISOString().slice(0, 10));
+  const [fecha, setFecha] = useState(() => {
+    // Fecha local (toISOString usa UTC y de noche daría el día siguiente).
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  });
   const [cliente, setClient] = useState('');
   const [medio, setMedio] = useState('transferencia');
   const [operacion, setOperacion] = useState('');
@@ -394,7 +408,7 @@ function NuevoIngresoDialog({ currency, personal, pedidos, onClose, onSave }: Di
       {moneda !== currency && (
         <div className="field">
           <label htmlFor="ing-tc">
-            Tipo de cambio ({moneda} a {currency}) *
+            Tipo de cambio (S/ por 1 US$) *
           </label>
           <input
             id="ing-tc"

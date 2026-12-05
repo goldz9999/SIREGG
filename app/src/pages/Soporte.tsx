@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError } from '../api/client';
 import * as endpoints from '../api/endpoints';
 import type { ApiTicket, TipoTicket } from '../api/types';
 import { Icon, Select } from '../components/ui';
@@ -20,20 +21,25 @@ export default function Soporte() {
   const [asunto, setAsunto] = useState('');
   const [tipo, setTipo] = useState<TipoTicket>('error');
   const [descripcion, setDescripcion] = useState('');
-  const [adjuntoNombre, setAdjuntoNombre] = useState('');
+  // Página desde la que llegó el usuario, tomada antes de que Layout registre "soporte".
+  const [origen] = useState(() => (lastPage !== 'soporte' ? lastPage : null));
   const [enviando, setEnviando] = useState(false);
 
   // Tickets
   const [tickets, setTickets] = useState<ApiTicket[]>([]);
   const [cargandoTickets, setCargandoTickets] = useState(true);
+  const [errorTickets, setErrorTickets] = useState(false);
+  // Cada carga o envío sube el contador: una respuesta de lista más vieja no pisa un ticket recién creado.
+  const pedido = useRef(0);
 
   const cargarTickets = () => {
+    const n = ++pedido.current;
     setCargandoTickets(true);
     endpoints
       .listTickets()
-      .then(setTickets)
-      .catch(() => setTickets([]))
-      .finally(() => setCargandoTickets(false));
+      .then((res) => { if (n === pedido.current) { setTickets(res); setErrorTickets(false); } })
+      .catch(() => { if (n === pedido.current) setErrorTickets(true); })
+      .finally(() => { if (n === pedido.current) setCargandoTickets(false); });
   };
 
   useEffect(() => {
@@ -52,7 +58,7 @@ export default function Soporte() {
       asunto: asunto.trim(),
       tipo,
       descripcion: descripcion.trim(),
-      pagina: lastPage,
+      pagina: origen ?? undefined,
       empresa_id: co.id === 'personal' ? undefined : Number(co.id),
     };
 
@@ -60,15 +66,18 @@ export default function Soporte() {
       let nuevo: ApiTicket;
       try {
         nuevo = await endpoints.crearTicket(body);
-      } catch {
+      } catch (err) {
         // No se guarda en el navegador: un ticket que nadie recibe no es un ticket enviado.
+        // Un error de validación del backend se muestra tal cual; si el servicio no responde, se avisa.
+        if (err instanceof ApiError && err.status !== 404 && err.status < 500) throw err;
         throw new Error('El soporte todavía no está disponible. Intenta más tarde.');
       }
 
-      setTickets((prev) => [nuevo, ...prev]);
+      pedido.current++;
+      setCargandoTickets(false);
+      setTickets((prev) => [nuevo, ...prev.filter((t) => t.id !== nuevo.id)]);
       setAsunto('');
       setDescripcion('');
-      setAdjuntoNombre('');
       showToast('Tu solicitud fue enviada correctamente.', 'ph-check-circle');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Error al enviar el ticket.', 'ph-warning-circle');
@@ -150,33 +159,10 @@ export default function Soporte() {
                 />
               </div>
 
-              {/* Adjuntar archivo opcional */}
-              <div className="field">
-                <label>Captura de pantalla (opcional)</label>
-                <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
-                  <label
-                    className="btn btn-secondary"
-                    style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
-                    <Icon n="ph-paperclip" />
-                    <span>{adjuntoNombre ? 'Cambiar captura' : 'Adjuntar archivo'}</span>
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      hidden
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) setAdjuntoNombre(f.name);
-                      }}
-                    />
-                  </label>
-                  {adjuntoNombre && (
-                    <span className="row" style={{ gap: 6, fontSize: 12.5, color: 'var(--color-accent)' }}>
-                      <Icon n="ph-file" /> {adjuntoNombre}
-                    </span>
-                  )}
-                </div>
-              </div>
+              {/* Adjuntos: el envío de archivos aún no existe; mejor decirlo que perderlos en silencio. */}
+              <span className="muted" style={{ fontSize: 12 }}>
+                Por ahora no se pueden adjuntar archivos. Describe el problema con el mayor detalle posible.
+              </span>
 
               {/* Datos contextuales auto-adjuntos */}
               <div
@@ -194,7 +180,7 @@ export default function Soporte() {
               >
                 <span>🏢 {co.name}</span>
                 <span>👤 {user.name}</span>
-                <span>📍 Desde: /{lastPage}</span>
+                {origen && <span>📍 Desde: /{origen}</span>}
               </div>
 
               <button
@@ -342,6 +328,9 @@ export default function Soporte() {
               </button>
             </div>
 
+            {errorTickets && tickets.length > 0 && (
+              <span style={{ fontSize: 12, color: 'var(--color-accent-2-700)' }}>No se pudo actualizar la lista; se muestran las solicitudes ya cargadas.</span>
+            )}
             {cargandoTickets ? (
               <span className="muted" style={{ fontSize: 13 }}>Cargando solicitudes…</span>
             ) : tickets.length > 0 ? (
@@ -399,7 +388,7 @@ export default function Soporte() {
               </div>
             ) : (
               <div className="muted" style={{ fontSize: 13, textAlign: 'center', padding: '16px 0' }}>
-                No tienes solicitudes enviadas aún.
+                {errorTickets ? 'No se pudieron cargar tus solicitudes. Prueba con Refrescar.' : 'No tienes solicitudes enviadas aún.'}
               </div>
             )}
           </section>

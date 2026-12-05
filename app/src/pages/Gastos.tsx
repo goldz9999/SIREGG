@@ -236,7 +236,8 @@ function GastosList() {
                     setBoletaExpense(e);
                   }}
                   onKeyDown={(ev) => {
-                    if (ev.key === 'Enter') {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault();
                       ev.stopPropagation();
                       setBoletaExpense(e);
                     }

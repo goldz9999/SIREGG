@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as endpoints from '../api/endpoints';
 import { mapGasto } from '../api/mappers';
-import { getExpenseItems, groupItemsByPriority } from '../data/items';
+import { getExpenseItems, groupItemsByPriority, withLineTotals } from '../data/items';
 import { CoAvatar, Icon } from './ui';
 import type { Expense } from '../data/types';
-import { currencySymbol, fd, money, moneyIn } from '../lib/format';
+import { fd, money, moneyIn } from '../lib/format';
 import { useApp } from '../state/AppState';
 
 interface BoletaProps {
@@ -25,8 +25,16 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
   // Intentamos obtener el gasto del estado o de la prop primero
   const cached = expenseProp ?? (expenses.find((x) => x.id === id) ?? duplicados.find((x) => x.id === id));
   const [expense, setExpense] = useState<Expense | null>(cached || null);
+  const shownId = useRef(id);
 
   useEffect(() => {
+    // Al cambiar de gasto se parte de cero: nunca queda a la vista la boleta del anterior.
+    if (shownId.current !== id) {
+      shownId.current = id;
+      setExpense(cached || null);
+      setError(null);
+      setLoading(!cached);
+    }
     if (expenseProp) {
       setExpense(expenseProp);
       setLoading(false);
@@ -46,6 +54,7 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
       .then((apiG) => {
         if (!alive) return;
         setExpense(mapGasto(apiG));
+        setError(null);
         setLoading(false);
       })
       .catch((err) => {
@@ -85,7 +94,8 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
   const prioGroup = groupItemsByPriority(items, expense.amt);
   const payments = expense.payments && expense.payments.length > 0 ? expense.payments : null;
   const voucherCode = `B-${String(expense.id).padStart(6, '0')}`;
-  const totalItems = items.reduce((s, it) => s + (it.costo != null ? it.costo * (it.cantidad || 1) : 0), 0) || expense.amt;
+  const lines = withLineTotals(items, expense.amt);
+  const totalItems = prioGroup.total;
 
   return (
     <div className="stack" style={{ gap: 20, maxWidth: 840, margin: '0 auto', width: '100%' }}>
@@ -273,13 +283,13 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
                       <tbody>
                         {prioGroup.prioritarios.map((it, idx) => {
                           const cant = it.cantidad || 1;
-                          const costoUnit = it.costo ?? expense.amt / (items.length || 1);
+                          const costoUnit = it.total / cant;
                           return (
                             <tr key={idx} style={{ borderBottom: '1px solid var(--line)' }}>
                               <td style={{ padding: '8px 12px', fontWeight: 500 }}>{it.producto}</td>
                               <td style={{ padding: '8px 12px', textAlign: 'center' }}>{cant}</td>
                               <td style={{ padding: '8px 12px', textAlign: 'right' }}>{money(costoUnit)}</td>
-                              <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600 }}>{money(cant * costoUnit)}</td>
+                              <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600 }}>{money(it.total)}</td>
                             </tr>
                           );
                         })}
@@ -321,13 +331,13 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
                       <tbody>
                         {prioGroup.adicionales.map((it, idx) => {
                           const cant = it.cantidad || 1;
-                          const costoUnit = it.costo ?? expense.amt / (items.length || 1);
+                          const costoUnit = it.total / cant;
                           return (
                             <tr key={idx} style={{ borderBottom: '1px solid var(--line)' }}>
                               <td style={{ padding: '8px 12px', fontWeight: 500 }}>{it.producto}</td>
                               <td style={{ padding: '8px 12px', textAlign: 'center' }}>{cant}</td>
                               <td style={{ padding: '8px 12px', textAlign: 'right' }}>{money(costoUnit)}</td>
-                              <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600 }}>{money(cant * costoUnit)}</td>
+                              <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600 }}>{money(it.total)}</td>
                             </tr>
                           );
                         })}
@@ -369,13 +379,13 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
                       <tbody>
                         {prioGroup.sinClasificar.map((it, idx) => {
                           const cant = it.cantidad || 1;
-                          const costoUnit = it.costo ?? expense.amt / (items.length || 1);
+                          const costoUnit = it.total / cant;
                           return (
                             <tr key={idx} style={{ borderBottom: '1px solid var(--line)' }}>
                               <td style={{ padding: '8px 12px', fontWeight: 500 }}>{it.producto}</td>
                               <td style={{ padding: '8px 12px', textAlign: 'center' }}>{cant}</td>
                               <td style={{ padding: '8px 12px', textAlign: 'right' }}>{money(costoUnit)}</td>
-                              <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600 }}>{money(cant * costoUnit)}</td>
+                              <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 600 }}>{money(it.total)}</td>
                             </tr>
                           );
                         })}
@@ -428,10 +438,10 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((it, idx) => {
+                  {lines.map((it, idx) => {
                     const cant = it.cantidad || 1;
-                    const costoUnit = it.costo ?? (expense.amt / (items.length || 1));
-                    const totalIt = cant * costoUnit;
+                    const costoUnit = it.total / cant;
+                    const totalIt = it.total;
                     return (
                       <tr key={idx} style={{ borderBottom: '1px solid var(--line)' }}>
                         <td style={{ padding: '10px 14px' }}>
@@ -482,7 +492,7 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
                       </td>
                       <td style={{ padding: '10px 14px' }}>{p.fecha ? fd(new Date(p.fecha + 'T12:00:00')) : fd(expense.date)}</td>
                       <td style={{ padding: '10px 14px', textAlign: 'right', fontWeight: 600 }}>
-                        {p.monto != null ? money(p.monto) : money(expense.amt)}
+                        {p.monto != null ? money(p.monto) : payments.length === 1 ? money(expense.amt) : <span className="faint">—</span>}
                       </td>
                     </tr>
                   ))
@@ -518,7 +528,7 @@ export default function Boleta({ expense: expenseProp, onClose, asModal }: Bolet
               >
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <span className="muted">Moneda original:</span>
-                  <strong>{currencySymbol(expense.monedaOriginal)} {moneyIn(expense.montoOriginal, expense.monedaOriginal)}</strong>
+                  <strong>{moneyIn(expense.montoOriginal, expense.monedaOriginal)}</strong>
                 </div>
                 <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
                   <span className="muted">Tipo de cambio aplicado:</span>

@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useState, type CSSProperties, type MutableRefObject } from 'react';
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type MutableRefObject } from 'react';
 import * as endpoints from '../api/endpoints';
 import { mapGasto } from '../api/mappers';
 import type { Evidence, ExpenseItem } from '../data/types';
-import { getExpenseItems, groupItemsByPriority, saveExpenseItems } from '../data/items';
+import { getExpenseItems, groupItemsByPriority, saveItemPriority, withLineTotals } from '../data/items';
 import { compararDuplicado, esComprobante, esPago } from '../data/duplicados';
 import { GROUP_CLS, KIND, PAYS, STAT } from '../data/expenses';
 import type { Expense, ExpenseType, Status } from '../data/types';
@@ -62,7 +62,8 @@ export default function ExpenseDetail({ expense: base, done, onDone, onResolved,
       .catch(() => { /* se queda con los archivos de la lista */ });
     return () => { alive = false; };
   }, [base.id, base.empresaId, co.id, base.ev.length]);
-  const e: Expense = evFull ? { ...base, ev: evFull } : base;
+  // Memorizado: un objeto nuevo en cada render re-dispararía el efecto de ítems sin fin.
+  const e = useMemo<Expense>(() => (evFull ? { ...base, ev: evFull } : base), [base, evFull]);
   const [origEv, setOrigEv] = useState<Evidence[] | null>(null);
   useEffect(() => {
     if (!base.dupOf) return;
@@ -86,10 +87,11 @@ export default function ExpenseDetail({ expense: base, done, onDone, onResolved,
   }, [e]);
 
   const cambiarPrioridadItem = (idx: number, prio: 'prioritario' | 'adicional' | null) => {
-    const updated = itemsList.map((it, i) => (i === idx ? { ...it, prioridad: prio } : it));
-    setItemsList(updated);
-    saveExpenseItems(e.id, updated);
     const it = itemsList[idx];
+    if (!it) return;
+    setItemsList(itemsList.map((x, i) => (i === idx ? { ...x, prioridad: prio } : x)));
+    // Se recuerda en el navegador: getExpenseItems lo aplica también en la boleta y los filtros.
+    saveItemPriority(e.id, it, idx, prio);
     if (it && it.id != null) {
       endpoints.actualizarPrioridadItem(Number(e.id), it.id, prio, e.empresaId ?? undefined).catch(() => {});
     } else {
@@ -128,9 +130,13 @@ export default function ExpenseDetail({ expense: base, done, onDone, onResolved,
       const ruc = draft.ruc.trim();
       if (ruc && !/^[0-9]{11}$/.test(ruc)) { showToast('El RUC debe tener 11 dígitos.', 'ph-warning-circle'); return; }
       if (ruc && !draft.prov.trim()) { showToast('Indica el proveedor al que pertenece el RUC.', 'ph-warning-circle'); return; }
-      if (draft.tc !== undefined && draft.tc.trim() !== '') {
+      if (draft.tc.trim() === '') {
+        // Campo vaciado: se borra el tipo de cambio guardado.
+        if (e.tipoCambio != null) p.tipoCambio = null;
+      } else {
         const tc = parseFloat(draft.tc.replace(/[^0-9.]/g, ''));
-        if (tc > 0) p.tipoCambio = tc;
+        if (!(tc > 0)) { showToast('Ingresa un tipo de cambio válido.', 'ph-warning-circle'); return; }
+        p.tipoCambio = tc;
       }
       Object.assign(p, {
         desc: draft.desc, amt: a, cat: draft.cat, type: draft.type, proj: draft.proj === NO_PROJECT ? '' : draft.proj,
@@ -433,9 +439,9 @@ export default function ExpenseDetail({ expense: base, done, onDone, onResolved,
                 const prioSummary = groupItemsByPriority(itemsList, e.amt);
                 return (
                   <>
-                    {itemsList.map((it, idx) => {
-                      const costo = it.costo ?? (e.amt / (itemsList.length || 1));
-                      const subtotalIt = costo * (it.cantidad || 1);
+                    {withLineTotals(itemsList, e.amt).map((it, idx) => {
+                      const subtotalIt = it.total;
+                      const costo = it.total / (it.cantidad || 1);
                       return (
                         <div
                           key={idx}
@@ -566,7 +572,7 @@ export default function ExpenseDetail({ expense: base, done, onDone, onResolved,
               >
                 <strong style={{ fontSize: 14 }}>Total de los productos:</strong>
                 <span className="num" style={{ fontSize: 18, fontWeight: 700, color: 'var(--color-accent)' }}>
-                  {money(itemsList.reduce((s, it) => s + (it.costo != null ? it.costo * (it.cantidad || 1) : 0), 0) || e.amt)}
+                  {money(groupItemsByPriority(itemsList, e.amt).total)}
                 </span>
               </div>
             </div>

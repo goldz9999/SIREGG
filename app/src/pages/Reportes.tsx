@@ -59,7 +59,7 @@ function downloadIngresosCsv(rows: Ingreso[], name: string) {
 }
 
 export default function Reportes() {
-  const { co, personal, expenses, ingresos, canSeeFinances, pedidos } = useApp();
+  const { co, personal, expenses, ingresos, ingresosError, canSeeFinances, pedidos } = useApp();
   const [range, setRange] = useState<Range>('30');
   const [prioFilter, setPrioFilter] = useState<PrioFilter>('all');
   const [dimPick, setDim] = useState<Dim>('cat');
@@ -92,7 +92,9 @@ export default function Reportes() {
 
   const tot = R.reduce((a, e) => a + e.amt, 0);
   const totIng = RIng.reduce((a, i) => a + i.amt, 0);
-  const totGastosPeriodo = R.filter((e) => personal ? true : e.type === 'Empresarial').reduce((a, e) => a + e.amt, 0);
+  // Ganancia y margen: ingresos y gastos del mismo período, sin el filtro de prioridad (los
+  // ingresos no tienen prioridad; mezclar ambos alcances daría una ganancia falsa).
+  const totGastosPeriodo = byRange.filter((e) => personal ? true : e.type === 'Empresarial').reduce((a, e) => a + e.amt, 0);
   const gananciaPeriodo = totIng - totGastosPeriodo;
   const margenPeriodo = totIng > 0 ? Math.round(((gananciaPeriodo) / totIng) * 1000) / 10 : 0;
   const dims = DIMS.filter((d) => (!personal || d[0] !== 'type') && (d[0] !== 'proj' || pedidos.length > 0 || R.some((e) => e.proj)));
@@ -129,10 +131,11 @@ export default function Reportes() {
   }
   const kpis: [string, string][] = canSeeFinances
     ? [
-        ['Ingresos del período', money(totIng)],
+        // Si los ingresos no cargaron, no se inventa una ganancia a partir de cero ingresos.
+        ['Ingresos del período', ingresosError ? '—' : money(totIng)],
         [personal ? 'Total de gastos' : 'Gastos empresariales', money(totGastosPeriodo)],
-        ['Ganancia neta', money(gananciaPeriodo)],
-        ['Margen operativo', `${margenPeriodo}%`],
+        ['Ganancia neta', ingresosError ? '—' : money(gananciaPeriodo)],
+        ['Margen operativo', ingresosError ? '—' : `${margenPeriodo}%`],
       ]
     : [
         ['Total del período', money(tot)],
@@ -157,7 +160,7 @@ export default function Reportes() {
             <Icon n="ph-file-csv" /> Exportar gastos CSV
           </button>
           {canSeeFinances && (
-            <button className="btn btn-secondary" disabled={!RIng.length}
+            <button className="btn btn-secondary" disabled={ingresosError || !RIng.length}
               onClick={() => downloadIngresosCsv(RIng, 'ingresos-' + co.short.toLowerCase().replace(/\s+/g, '-') + '-' + range + '.csv')}>
               <Icon n="ph-file-csv" /> Exportar ingresos CSV
             </button>

@@ -232,4 +232,26 @@
     color-adjust: exact !important;
     -webkit-print-color-adjust: exact !important;
   }
+  /* Boleta abierta en un diálogo: se imprime solo la boleta, no la página de detrás.
+     Se oculta todo lo que no es la boleta, ni la contiene, ni está dentro de ella. */
+  body:has(.dialog .boleta-container) *:not(:has(.boleta-container)):not(.boleta-container):not(.boleta-container *) {
+    display: none !important;
+  }
+  /* El diálogo pasa al flujo normal y sin tope de alto, para que una boleta larga se pagine entera. */
+  body:has(.dialog .boleta-container) .dialog-backdrop {
+    position: static !important;
+    display: block !important;
+    background: none !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+  }
+  body:has(.dialog .boleta-container) .dialog {
+    width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    animation: none !important;
+  }
 }

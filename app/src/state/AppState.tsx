@@ -39,6 +39,8 @@ interface AppState {
   pedidos: ApiPedido[];
   proveedores: ApiProveedor[];
   ingresos: Ingreso[];
+  /** La lista de ingresos no se pudo cargar (no es lo mismo que no tener ingresos). */
+  ingresosError: boolean;
   ganancia: Ganancia | null;
   canSeeFinances: boolean;
   personalCurrency: 'PEN' | 'USD';
@@ -103,6 +105,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [pedidos, setPedidos] = useState<ApiPedido[]>([]);
   const [proveedores, setProveedores] = useState<ApiProveedor[]>([]);
   const [ingresos, setIngresos] = useState<Ingreso[]>([]);
+  const [ingresosError, setIngresosError] = useState(false);
   const [gananciaBackend, setGananciaBackend] = useState<Ganancia | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const silentRef = useRef(false);
@@ -157,14 +160,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         Promise.all(empresaIds.map((id) => endpoints.categorias(id))).then((l) => l.flat()),
         Promise.resolve([] as ApiPedido[]), Promise.resolve([] as ApiProveedor[]),
         endpoints.listDuplicadosPersonales().catch(() => []),
-        endpoints.listIngresosPersonales().catch(() => [] as ApiIngreso[]),
+        endpoints.listIngresosPersonales().catch(() => null as ApiIngreso[] | null),
         Promise.resolve(null as ApiGanancia | null),
       ] as const)
       : Promise.all([
         endpoints.listGastos(empresaId), endpoints.conteos(empresaId), endpoints.resumen(empresaId),
         endpoints.categorias(empresaId), endpoints.listPedidos(empresaId), endpoints.listProveedores(empresaId),
         endpoints.listDuplicados(empresaId).catch(() => []),
-        canSeeFinances ? endpoints.listIngresos(empresaId).catch(() => [] as ApiIngreso[]) : Promise.resolve([] as ApiIngreso[]),
+        canSeeFinances ? endpoints.listIngresos(empresaId).catch(() => null as ApiIngreso[] | null) : Promise.resolve([] as ApiIngreso[] | null),
         canSeeFinances ? endpoints.getGanancia(empresaId).catch(() => null as ApiGanancia | null) : Promise.resolve(null as ApiGanancia | null),
       ] as const);
     load
@@ -177,14 +180,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setCategories(cats);
         setPedidos(peds);
         setProveedores(provs);
-        setIngresos(ings.map(mapIngreso));
+        setIngresos((ings ?? []).map(mapIngreso));
+        setIngresosError(ings === null);
         setGananciaBackend(gan ? mapGanancia(gan) : null);
         setOverlay({});
       })
       .catch((e) => {
         if (!alive) return;
         setGastos([]); setDupsBase([]); setCounts(null); setResumen(null); setCategories([]); setPedidos([]); setProveedores([]);
-        setIngresos([]); setGananciaBackend(null);
+        setIngresos([]); setIngresosError(false); setGananciaBackend(null);
         showToast(e instanceof Error ? e.message : 'No se pudieron cargar los datos.', 'ph-warning-circle');
       })
       .finally(() => { if (alive) setLoading(false); });
@@ -237,7 +241,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setCoId(id);
     setLastPage(target);
     setGastos([]); setDupsBase([]); setCounts(null); setResumen(null); setCategories([]); setPedidos([]); setProveedores([]);
-    setIngresos([]); setGananciaBackend(null);
+    setIngresos([]); setIngresosError(false); setGananciaBackend(null);
     if (id !== PERSONAL_ID) endpoints.setEmpresaActiva(Number(id)).catch(() => { /* solo recuerda la preferencia */ });
     showToast('Ahora en ' + next.name, 'ph-arrows-left-right');
     return target;
@@ -305,6 +309,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const ganancia = useMemo<Ganancia | null>(() => {
     if (!canSeeFinances) return null;
     if (gananciaBackend) return gananciaBackend;
+    // Sin ingresos cargados no hay balance: mostrar solo los gastos daría una pérdida falsa.
+    if (ingresosError) return null;
     // Sin cálculo del backend: se estima con el mes en curso (la tarjeta dice "del mes").
     const hoy = new Date();
     const delMes = (d: Date) => d.getFullYear() === hoy.getFullYear() && d.getMonth() === hoy.getMonth();
@@ -329,7 +335,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       desglosePedidos: [],
       cerrado: false,
     };
-  }, [canSeeFinances, gananciaBackend, ingresos, expenses, coId]);
+  }, [canSeeFinances, gananciaBackend, ingresosError, ingresos, expenses, coId]);
 
   const handleCrearIngreso = useCallback(async (body: NuevoIngreso) => {
     if (coId === PERSONAL_ID) {
@@ -358,7 +364,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const value: AppState = {
     theme, dark, setTheme: setThemeState, user, logout: auth.logout, companies, co, personal, allowed, loading, switchCompany,
     expenses, duplicados, pendingCount, resumen, counts, categories, pedidos, proveedores, patchExpense, deleteExpense, reload,
-    ingresos, ganancia, canSeeFinances, personalCurrency, setPersonalCurrency: setPersonalCurrencyState,
+    ingresos, ingresosError, ganancia, canSeeFinances, personalCurrency, setPersonalCurrency: setPersonalCurrencyState,
     crearIngreso: handleCrearIngreso, deleteIngreso: handleDeleteIngreso,
     toast, showToast, hideToast: () => setToast(null),
     lastPage, rememberPage: setLastPage,

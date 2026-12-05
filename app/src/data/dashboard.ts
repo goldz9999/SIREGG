@@ -2,7 +2,7 @@ import { mapGasto } from '../api/mappers';
 import type { ApiResumen } from '../api/types';
 import { curve, fd, money, MONTHS } from '../lib/format';
 import type { Company, Expense } from './types';
-import { getExpenseItems } from './items';
+import { splitByPriority } from './items';
 
 type ReviewKind = 'dup' | 'info' | 'pend' | 'proc' | 'err';
 
@@ -101,27 +101,10 @@ export function buildDashboard(_co: Company, resumen: ApiResumen | null, expense
 
   for (const e of expenses) {
     if (e.st === 'desc' || e.date.getFullYear() !== year || e.date.getMonth() !== mIdx) continue;
-    const items = getExpenseItems(e);
-    let classifiedInExpense = false;
-    for (const it of items) {
-      const costo = (it.costo ?? (e.amt / (items.length || 1))) * (it.cantidad || 1);
-      if (it.prioridad === 'prioritario') {
-        prioAmt += costo;
-        classifiedInExpense = true;
-      } else if (it.prioridad === 'adicional') {
-        adicAmt += costo;
-        classifiedInExpense = true;
-      }
-    }
-    if (!classifiedInExpense) {
-      if (e.prioridad === 'prioritario') {
-        prioAmt += e.amt;
-      } else if (e.prioridad === 'adicional') {
-        adicAmt += e.amt;
-      } else {
-        sinPrioAmt += e.amt;
-      }
-    }
+    const parts = splitByPriority(e);
+    prioAmt += parts.prioritario;
+    adicAmt += parts.adicional;
+    sinPrioAmt += parts.sinClasificar;
   }
 
   if (r.prioritario != null && r.adicional != null) {
