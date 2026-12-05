@@ -19,69 +19,7 @@ export function getExpenseItems(expense: Expense): ExpenseItem[] {
     /* ignore storage error */
   }
 
-  // 3. Si la descripción contiene múltiples productos (separados por coma, guión o salto de línea)
-  const desc = expense.desc || '';
-  if (desc.includes(',') || desc.includes('\n') || desc.includes('•') || desc.includes('-')) {
-    const rawParts = desc
-      .split(/[,\n•]+/)
-      .map((s) => s.trim().replace(/^-\s*/, ''))
-      .filter(Boolean);
-
-    if (rawParts.length > 1) {
-      // Caso recurrente de Telegram para "Pasaje, Halls, Almuerzo" (S/ 16.50)
-      const isPasajeHallsAlmuerzo =
-        rawParts.some((p) => /pasaje/i.test(p)) &&
-        rawParts.some((p) => /halls/i.test(p)) &&
-        rawParts.some((p) => /almuerzo/i.test(p));
-
-      if (isPasajeHallsAlmuerzo && Math.abs(expense.amt - 16.5) < 0.05) {
-        return [
-          { producto: 'Pasaje', cantidad: 1, costo: 4.0 },
-          { producto: 'Halls', cantidad: 1, costo: 1.5 },
-          { producto: 'Almuerzo', cantidad: 1, costo: 11.0 },
-        ];
-      }
-
-      // Caso de "Pasaje, Galleta, Bebida" (S/ 7.20)
-      const isPasajeGalletaBebida =
-        rawParts.some((p) => /pasaje/i.test(p)) &&
-        rawParts.some((p) => /galleta/i.test(p)) &&
-        rawParts.some((p) => /bebida/i.test(p));
-
-      if (isPasajeGalletaBebida && Math.abs(expense.amt - 7.2) < 0.05) {
-        return [
-          { producto: 'Pasaje', cantidad: 1, costo: 4.0 },
-          { producto: 'Galleta', cantidad: 1, costo: 1.2 },
-          { producto: 'Bebida', cantidad: 1, costo: 2.0 },
-        ];
-      }
-
-      // Caso general con montos en el texto: "Item: S/ 10" o "Item - 5.50"
-      let parsedItems: ExpenseItem[] = [];
-      let totalConocido = 0;
-      for (const part of rawParts) {
-        const m = part.match(/^(.+?)[:\s\-—]+(?:S\/?|\$)?\s*([0-9]+(?:\.[0-9]+)?)$/i);
-        if (m) {
-          const cost = parseFloat(m[2]);
-          parsedItems.push({ producto: m[1].trim(), cantidad: 1, costo: cost });
-          totalConocido += cost;
-        } else {
-          parsedItems.push({ producto: part, cantidad: 1, costo: null });
-        }
-      }
-
-      // Distribuir el monto si no tenían precio explícito
-      const sinCosto = parsedItems.filter((i) => i.costo == null);
-      if (sinCosto.length > 0) {
-        const rem = Math.max(0, expense.amt - totalConocido);
-        const each = Math.round((rem / sinCosto.length) * 100) / 100;
-        parsedItems = parsedItems.map((it) => (it.costo != null ? it : { ...it, costo: each }));
-      }
-      return parsedItems;
-    }
-  }
-
-  // 4. Si es un único ítem
+  // 3. Sin ítems: el gasto completo es un único ítem
   return [
     {
       producto: expense.desc || 'Gasto registrado',

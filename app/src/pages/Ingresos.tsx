@@ -15,15 +15,11 @@ const MEDIOS_PAGO = [
 ];
 
 export default function Ingresos() {
-  const { co, personal, ingresos, expenses, ganancia, canSeeFinances, crearIngreso, deleteIngreso, pedidos, showToast } = useApp();
+  const { co, personal, ingresos, expenses, canSeeFinances, crearIngreso, deleteIngreso, pedidos, showToast } = useApp();
   const [search, setSearch] = useState('');
   const [filterProject, setFilterProject] = useState('');
   const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  if (!canSeeFinances) {
-    return <Navigate to="/dashboard" replace />;
-  }
 
   const projectOptions = useMemo(() => [
     { v: '', l: 'Todos los proyectos' },
@@ -52,15 +48,19 @@ export default function Ingresos() {
       .reduce((s, e) => s + e.amt, 0);
   }, [expenses, personal]);
 
+  // Mismo período que las dos tarjetas de al lado (ingresos filtrados y gastos), para que cuadren.
   const gananciaCalculada = useMemo(() => {
-    if (ganancia) return ganancia.ganancia;
     return totalFiltrado - gastosPeriodo;
-  }, [ganancia, totalFiltrado, gastosPeriodo]);
+  }, [totalFiltrado, gastosPeriodo]);
 
   const margenCalculado = useMemo(() => {
-    if (ganancia) return ganancia.margen;
     return totalFiltrado > 0 ? Math.round(((totalFiltrado - gastosPeriodo) / totalFiltrado) * 1000) / 10 : 0;
-  }, [ganancia, totalFiltrado, gastosPeriodo]);
+  }, [totalFiltrado, gastosPeriodo]);
+
+  // Después de todos los hooks: un return antes de ellos rompe React si cambia el permiso.
+  if (!canSeeFinances) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const handleDelete = async (id: string) => {
     try {

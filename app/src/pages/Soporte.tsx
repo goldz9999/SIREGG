@@ -12,26 +12,6 @@ const TICKET_TYPES: { v: TipoTicket; l: string }[] = [
   { v: 'sugerencia', l: 'Sugerencia o mejora' },
 ];
 
-const LOCAL_TICKETS_KEY = 'siregg_local_tickets';
-
-function getStoredTickets(): ApiTicket[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_TICKETS_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveLocalTicket(t: ApiTicket) {
-  try {
-    const cur = getStoredTickets();
-    localStorage.setItem(LOCAL_TICKETS_KEY, JSON.stringify([t, ...cur]));
-  } catch {
-    /* ignore */
-  }
-}
-
 export default function Soporte() {
   const { co, user, lastPage, showToast } = useApp();
   const [openFaq, setOpenFaq] = useState<number | null>(null);
@@ -51,14 +31,8 @@ export default function Soporte() {
     setCargandoTickets(true);
     endpoints
       .listTickets()
-      .then((res) => {
-        const local = getStoredTickets();
-        const merged = [...local.filter((l) => !res.some((r) => r.id === l.id)), ...res];
-        setTickets(merged);
-      })
-      .catch(() => {
-        setTickets(getStoredTickets());
-      })
+      .then(setTickets)
+      .catch(() => setTickets([]))
       .finally(() => setCargandoTickets(false));
   };
 
@@ -87,22 +61,10 @@ export default function Soporte() {
       try {
         nuevo = await endpoints.crearTicket(body);
       } catch {
-        // Fallback local mientras el backend conecta la tabla soporte_tickets
-        nuevo = {
-          id: Date.now(),
-          empresa_id: body.empresa_id ?? null,
-          usuario_id: user.id,
-          usuario_nombre: user.name,
-          asunto: body.asunto,
-          tipo: body.tipo,
-          descripcion: body.descripcion,
-          pagina: body.pagina,
-          estado: 'abierto',
-          creado_en: new Date().toISOString(),
-        };
+        // No se guarda en el navegador: un ticket que nadie recibe no es un ticket enviado.
+        throw new Error('El soporte todavía no está disponible. Intenta más tarde.');
       }
 
-      saveLocalTicket(nuevo);
       setTickets((prev) => [nuevo, ...prev]);
       setAsunto('');
       setDescripcion('');

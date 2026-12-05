@@ -305,17 +305,22 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const ganancia = useMemo<Ganancia | null>(() => {
     if (!canSeeFinances) return null;
     if (gananciaBackend) return gananciaBackend;
-    const totalIngresos = ingresos.reduce((s, i) => s + i.amt, 0);
+    // Sin cálculo del backend: se estima con el mes en curso (la tarjeta dice "del mes").
+    const hoy = new Date();
+    const delMes = (d: Date) => d.getFullYear() === hoy.getFullYear() && d.getMonth() === hoy.getMonth();
+    const ingresosMes = ingresos.filter((i) => delMes(i.date));
+    const totalIngresos = ingresosMes.reduce((s, i) => s + i.amt, 0);
     const totalGastos = expenses
-      .filter((e) => (coId === PERSONAL_ID ? true : e.type === 'Empresarial') && e.st !== 'desc')
+      .filter((e) => (coId === PERSONAL_ID ? true : e.type === 'Empresarial') && e.st !== 'desc' && delMes(e.date))
       .reduce((s, e) => s + e.amt, 0);
     const diff = totalIngresos - totalGastos;
     const margen = totalIngresos > 0 ? (diff / totalIngresos) * 100 : 0;
-    const ultimoIngresoFecha = ingresos.length > 0
-      ? ingresos.reduce((max, i) => (i.date > max ? i.date : max), ingresos[0].date).toISOString().slice(0, 10)
+    const ultimo = ingresosMes.reduce<Date | null>((max, i) => (!max || i.date > max ? i.date : max), null);
+    const ultimoIngresoFecha = ultimo
+      ? ultimo.getFullYear() + '-' + String(ultimo.getMonth() + 1).padStart(2, '0') + '-' + String(ultimo.getDate()).padStart(2, '0')
       : null;
     return {
-      periodo: new Date().toISOString().slice(0, 7),
+      periodo: hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0'),
       totalIngresos,
       totalGastos,
       ganancia: diff,
